@@ -366,6 +366,11 @@ ESP32 có thể trả về các trạng thái như `FOCUS_STARTED`, `FOCUS_ENDED
 
 ## 👥 Nhóm phát triển
 
-**Lazy Guys**
+> **Lazy Guys**  
+> Các bạn sinh viên Trường Đại học Khoa học Tự nhiên TP. Hồ Chí Minh
 
-> Học chăm hơn với Buddy bên cạnh.
+**Thành viên**
+
+- Phạm Cao Bằng
+- Đinh Tiến Đạt
+- Văn Phú Duy
