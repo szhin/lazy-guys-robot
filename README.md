@@ -7,6 +7,10 @@ Buddy Robot kết hợp **Python AI trên laptop** với **ESP32** để hỗ tr
 ## ✨ Tính năng
 
 - Theo dõi khuôn mặt bằng MediaPipe và điều khiển hướng robot khi ở trạng thái bình thường.
+- Khi cấp nguồn, Buddy mặc định ở chế độ Sleep và chỉ bắt đầu hoạt động sau lệnh giọng nói `Ready` hoặc `Sẵn sàng`.
+- Khi đang hoạt động, lệnh `Sleep` hoặc `Đi ngủ` sẽ đưa Buddy về trạng thái nghỉ, dừng motor và tạm dừng các logic AI khác.
+- Điều khiển di chuyển bằng giọng nói: `Tiến` / `Forward`, `Lùi` / `Backward`, `Sang trái` / `Left`, `Sang phải` / `Right`.
+- Lệnh di chuyển bằng giọng nói có ưu tiên cao hơn face tracking; Buddy chỉ quay lại bám khuôn mặt khi không còn lệnh điều hướng thủ công.
 - Pomodoro Focus 30 phút bằng phím `P`, `E` hoặc lệnh giọng nói.
 - Hiển thị khuôn mặt Buddy và đồng hồ đếm ngược trên LCD ST7735.
 - Nhận diện điện thoại và hướng nhìn xuống bằng YOLOv8 + MediaPipe Face Mesh.
@@ -194,6 +198,8 @@ Tools → ESP32 Sketch Data Upload
 
 Mở file `ESP32_Firmware/ESP32_Firmware.ino`, chọn đúng COM port và nhấn **Upload**. Mở Serial Monitor ở `115200 baud`; ESP32 sẽ in địa chỉ IP để dùng khi chạy laptop.
 
+Sau khi upload sketch xong, bạn có thể rút ESP32 khỏi laptop và cấp nguồn ngoài/pin cho robot để test. ESP32 và laptop vẫn phải cùng mạng Wi-Fi. Nếu IP thay đổi sau khi cấp nguồn lại, cắm USB lại và mở Serial Monitor để xem IP mới.
+
 ## 💻 Cài đặt và chạy Laptop AI
 
 ### Yêu cầu
@@ -267,16 +273,24 @@ python main.py --no-robot --debug
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Ready
+    [*] --> Sleep
+    Sleep --> Ready: "Ready" / "Sẵn sàng"
+    Ready --> Sleep: "Sleep" / "Đi ngủ"
     Ready --> Focus: P / "Focus" / "Pomodoro"
+    Focus --> Sleep: "Sleep" / "Đi ngủ"
     Focus --> Alert: Điện thoại hoặc nhìn xuống đủ ngưỡng
     Alert --> Focus: Đặt điện thoại xuống
+    Alert --> Sleep: "Sleep" / "Đi ngủ"
     Focus --> SeatWarning: Không thấy khuôn mặt ~1 giây
     SeatWarning --> Focus: Khuôn mặt xuất hiện lại
     Focus --> Ready: E / "Stop" / hết 30 phút
     Ready --> [*]: Q / ESC
 ```
 
+- Khi mới cấp nguồn, ESP32 hiển thị mặt ngủ và không phát lời chào.
+- Laptop gửi lệnh Sleep khi vừa kết nối để đồng bộ trạng thái nghỉ.
+- Chỉ sau khi nghe `Ready` hoặc `Sẵn sàng`, Buddy mới chào và bắt đầu xử lý face tracking / Pomodoro / distraction detection.
+- Khi nghe `Sleep` hoặc `Đi ngủ`, Buddy dừng motor, tắt alert/focus nếu có và quay về mặt ngủ.
 - Ngoài Focus, anti-distraction detector không chạy và trạng thái cũ được reset.
 - Khi bắt đầu Focus, các streak cũ được xóa.
 - Điện thoại chỉ được cảnh báo trong Focus.
@@ -300,8 +314,16 @@ stateDiagram-v2
 
 | Cụm từ | Tác động |
 |---|---|
+| `Ready`, `Sẵn sàng` | Đánh thức Buddy từ Sleep sang Ready |
+| `Sleep`, `Đi ngủ` | Đưa Buddy về Sleep và dừng mọi hoạt động |
+| `Tiến`, `Forward`, `Go forward`, `Move forward` | Tiến thẳng một đoạn ngắn |
+| `Lùi`, `Backward`, `Go back`, `Move backward` | Lùi thẳng một đoạn ngắn |
+| `Sang trái`, `Left`, `Move left`, `Turn left` | Xoay sang trái một đoạn ngắn |
+| `Sang phải`, `Right`, `Move right`, `Turn right` | Xoay sang phải một đoạn ngắn |
 | `Bắt đầu học`, `Focus`, `Pomodoro` | Bắt đầu Focus |
 | `Dừng`, `Nghỉ`, `Stop` | Kết thúc Focus |
+
+Các lệnh di chuyển bằng giọng nói được ưu tiên hơn face tracking. Ví dụ, nếu khuôn mặt đang lệch sang phải nhưng bạn nói `Tiến`, Buddy sẽ tiến trước; sau đó mới quay lại logic bám khuôn mặt.
 
 ## 📡 Giao thức TCP
 
@@ -312,6 +334,8 @@ ESP32 chạy TCP server tại port `8266`. Laptop gửi command dạng **một b
 | `L` | Xoay trái; chỉ dùng khi không Focus |
 | `R` | Xoay phải; chỉ dùng khi không Focus |
 | `S` | Dừng motor |
+| `F` | Tiến thẳng một đoạn ngắn |
+| `B` | Lùi thẳng một đoạn ngắn |
 | `A` | Bật cảnh báo điện thoại |
 | `N` | Tắt cảnh báo điện thoại |
 | `P` | Bắt đầu hoặc đồng bộ timer Focus |
@@ -319,8 +343,24 @@ ESP32 chạy TCP server tại port `8266`. Laptop gửi command dạng **một b
 | `W` | Phát lời nhắc quay lại ghế |
 | `G` | Chào mừng |
 | `H` | Hiện khuôn mặt vui |
+| `Z` | Về trạng thái Sleep |
 
-ESP32 có thể trả về các trạng thái như `FOCUS_STARTED`, `FOCUS_ENDED`, `POMODORO_COMPLETE`, `ALERT_CONFIRMED`, `SEAT_WARNING_PLAYED` và `HB_OK`.
+ESP32 có thể trả về các trạng thái như `FOCUS_STARTED`, `FOCUS_ENDED`, `POMODORO_COMPLETE`, `ALERT_CONFIRMED`, `SEAT_WARNING_PLAYED`, `SLEEP_SET` và `HB_OK`.
+
+## 🧪 Checklist test nhanh
+
+1. Upload sketch ESP32 và mở Serial Monitor để lấy IP.
+2. Cấp nguồn lại cho robot; màn hình phải ở trạng thái ngủ.
+3. Chạy laptop AI:
+
+   ```bash
+   python main.py --esp32-ip <ESP32_IP>
+   ```
+
+4. Nói `Ready` hoặc `Sẵn sàng`; Buddy phải thức và chào.
+5. Test lần lượt `Tiến`, `Lùi`, `Sang trái`, `Sang phải`.
+6. Nói `Sleep` hoặc `Đi ngủ`; Buddy phải dừng và quay lại trạng thái ngủ.
+7. Nếu không nhận lệnh, xem terminal laptop dòng `[Speech] Recognized: ...` để biết Google STT nghe thành câu gì.
 
 ## 🧪 Troubleshooting
 

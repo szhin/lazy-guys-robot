@@ -1,15 +1,17 @@
 # =============================================================================
-# speech_command.py - Nhận diện giọng nói để kích hoạt chế độ Focus
+# speech_command.py - Nhận diện giọng nói để điều khiển Buddy Robot
 # Nhóm: Lazy Guys
 #
 # Mô tả:
 #   Lắng nghe microphone liên tục trong thread riêng.
 #   Dùng SpeechRecognition (Google STT) để chuyển giọng nói -> text.
-#   Phát hiện các từ khóa cụ thể để kích hoạt/dừng Pomodoro.
+#   Phát hiện các từ khóa cụ thể để đánh thức/ngủ, điều hướng và Pomodoro.
 #
 # Từ khóa:
-#   Kích hoạt Focus: "bắt đầu học", "focus", "pomodoro", "bắt đầu"
-#   Kết thúc Focus: "dừng", "nghỉ", "stop", "kết thúc"
+#   Đánh thức: "ready", "sẵn sàng"
+#   Ngủ: "sleep", "đi ngủ"
+#   Điều hướng: "tiến/forward", "lùi/back", "sang trái/left", "sang phải/right"
+#   Focus: "bắt đầu học", "focus", "pomodoro", "bắt đầu"
 #
 # Lưu ý: Cần microphone và kết nối internet (Google STT).
 #         Có thể thay bằng Vosk (offline) nếu cần.
@@ -26,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 class SpeechCommandDetector:
     """
-    Lắng nghe microphone và phát hiện từ khóa kích hoạt Pomodoro.
+    Lắng nghe microphone và phát hiện từ khóa điều khiển robot.
     Chạy trong thread nền, callback qua hàng đợi lệnh.
     """
 
@@ -39,6 +41,34 @@ class SpeechCommandDetector:
     KEYWORDS_STOP = [
         "dừng lại", "dừng", "nghỉ", "stop", "kết thúc", "xong rồi",
         "tạm dừng", "end", "finish"
+    ]
+
+    KEYWORDS_WAKE = [
+        "ready", "sẵn sàng", "san sang"
+    ]
+
+    KEYWORDS_SLEEP = [
+        "sleep", "đi ngủ", "di ngu", "ngủ đi", "ngu di"
+    ]
+
+    KEYWORDS_MOVE_FORWARD = [
+        "tiến", "tien", "đi tới", "di toi", "tiến lên", "tien len",
+        "forward", "go forward", "move forward", "ahead"
+    ]
+
+    KEYWORDS_MOVE_BACKWARD = [
+        "lùi", "lui", "lùi lại", "lui lai", "đi lùi", "di lui",
+        "back", "backward", "go back", "move back", "move backward", "reverse"
+    ]
+
+    KEYWORDS_MOVE_LEFT = [
+        "sang trái", "sang trai", "qua trái", "qua trai", "bên trái", "ben trai",
+        "left", "go left", "move left", "turn left"
+    ]
+
+    KEYWORDS_MOVE_RIGHT = [
+        "sang phải", "sang phai", "qua phải", "qua phai", "bên phải", "ben phai",
+        "right", "go right", "move right", "turn right"
     ]
 
     def __init__(self, language: str = "vi-VN"):
@@ -134,6 +164,33 @@ class SpeechCommandDetector:
             ).lower().strip()
 
             logger.info(f"[Speech] Recognized: '{text}'")
+
+            # Các lệnh trạng thái có ưu tiên cao nhất.
+            for keyword in self.KEYWORDS_WAKE:
+                if keyword in text:
+                    logger.info(f"[Speech] WAKE keyword detected: '{keyword}'")
+                    self._command_queue.put("WAKE")
+                    return
+
+            for keyword in self.KEYWORDS_SLEEP:
+                if keyword in text:
+                    logger.info(f"[Speech] SLEEP keyword detected: '{keyword}'")
+                    self._command_queue.put("SLEEP")
+                    return
+
+            # Lệnh điều hướng ưu tiên hơn face tracking.
+            direction_keywords = [
+                ("MOVE_FORWARD", self.KEYWORDS_MOVE_FORWARD),
+                ("MOVE_BACKWARD", self.KEYWORDS_MOVE_BACKWARD),
+                ("MOVE_LEFT", self.KEYWORDS_MOVE_LEFT),
+                ("MOVE_RIGHT", self.KEYWORDS_MOVE_RIGHT),
+            ]
+            for command, keywords in direction_keywords:
+                for keyword in keywords:
+                    if keyword in text:
+                        logger.info(f"[Speech] {command} keyword detected: '{keyword}'")
+                        self._command_queue.put(command)
+                        return
 
             # Kiểm tra từ khóa START
             for keyword in self.KEYWORDS_START:

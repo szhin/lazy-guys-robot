@@ -86,6 +86,8 @@ def draw_info_overlay(frame, state: dict, show_help: bool) -> None:
 
     put("=== BUDDY ROBOT ===", (255, 220, 0), 0.5, 2)
     put(f"Mode: {state['mode']}", (100, 255, 100) if state['mode'] == 'IDLE' else (255, 180, 0))
+    put(f"Robot: {'AWAKE' if state['awake'] else 'SLEEP'}",
+        (100, 255, 100) if state['awake'] else (150, 150, 150))
     put(f"ESP32: {'Connected' if state['connected'] else 'OFFLINE'}",
         (100, 255, 100) if state['connected'] else (0, 80, 255))
     put(f"FaceTrack: {'ON' if state['face_tracking'] else 'OFF'}",
@@ -141,7 +143,8 @@ class BuddyRobotController:
 
         # Trạng thái hệ thống
         self.state = {
-            'mode'         : 'IDLE',
+            'mode'         : 'SLEEP',
+            'awake'        : False,
             'connected'    : False,
             'face_tracking': True,   # Bật face tracking mặc định
             'pomodoro'     : False,
@@ -163,6 +166,8 @@ class BuddyRobotController:
         self._no_face_focus_frames = 0
         self._seat_warning_active = False
         self.NO_FACE_WARNING_FRAMES = 30
+        self._manual_motion_until = 0.0
+        self.MANUAL_MOTION_SUPPRESS_S = 0.9
 
     # =========================================================================
     # Khởi tạo tất cả modules
@@ -192,9 +197,9 @@ class BuddyRobotController:
             connected = self.wifi.connect()
             self.state['connected'] = connected
             if connected:
-                logger.info("[Init] ESP32 connected! Sending greeting...")
+                logger.info("[Init] ESP32 connected. Waiting for Ready/Sẵn sàng before activating.")
                 time.sleep(0.5)
-                self.wifi.send_command(WiFiClient.CMD_GREET)
+                self.wifi.send_command(WiFiClient.CMD_SLEEP)
             else:
                 logger.warning("[Init] ESP32 not reachable. Running in camera-only mode.")
         else:
@@ -262,10 +267,10 @@ class BuddyRobotController:
                 # --- 2. Face Tracking ---
                 face_cmd = None
                 face_found = False
-                if self.state['face_tracking']:
+                if self.state['awake'] and self.state['face_tracking']:
                     face_cmd, frame, face_found = self.face_tracker.process_frame(frame)
 
-                if self.state['pomodoro']:
+                if self.state['awake'] and self.state['pomodoro']:
                     if face_found:
                         self._no_face_focus_frames = 0
                         self._seat_warning_active = False
@@ -286,7 +291,7 @@ class BuddyRobotController:
                 self._process_esp32_responses()
 
                 # --- 3. Anti-Distraction ---
-                if self.state['pomodoro']:
+                if self.state['awake'] and self.state['pomodoro']:
                     self._distraction_was_active = True
                     alert_on, alert_off, frame, _ = self.anti_distraction.process_frame(frame)
                 else:
@@ -369,6 +374,18 @@ class BuddyRobotController:
         """Xử lý logic ưu tiên và gửi lệnh tới ESP32."""
         wifi = self.wifi
 
+        # ---- Wake/Sleep: robot mặc định ngủ sau khi cấp nguồn ----
+        if speech_cmd == "WAKE":
+            self._wake_robot()
+            return
+
+        if speech_cmd == "SLEEP":
+            self._sleep_robot()
+            return
+
+        if not self.state['awake']:
+            return
+
         # ---- Alert: CHỈ hoạt động khi đang trong chế độ Pomodoro Focus ----
         # Nếu không đang học, không cần cảnh báo điện thoại
         if alert_on and not self.state['alert'] and self.state['pomodoro']:
@@ -393,8 +410,14 @@ class BuddyRobotController:
         elif speech_cmd == "FOCUS_STOP" and self.state['pomodoro']:
             self._stop_pomodoro()
 
-        # ---- Face Tracking motor commands (chỉ khi không alert) ----
-        if face_cmd and not self.state['alert'] and not self.state['pomodoro']:
+        # ---- Manual movement speech commands: ưu tiên hơn Face Tracking ----
+        if speech_cmd in {"MOVE_FORWARD", "MOVE_BACKWARD", "MOVE_LEFT", "MOVE_RIGHT"}:
+            self._handle_manual_motion(speech_cmd)
+            return
+
+        # ---- Face Tracking motor commands (chỉ khi không alert/manual motion) ----
+        if (face_cmd and not self.state['alert'] and not self.state['pomodoro']
+                and time.monotonic() >= self._manual_motion_until):
             if wifi:
                 cmd_map = {
                     'L': WiFiClient.CMD_TURN_LEFT,
@@ -403,6 +426,60 @@ class BuddyRobotController:
                 }
                 if face_cmd in cmd_map:
                     wifi.send_command(cmd_map[face_cmd])
+
+    def _wake_robot(self):
+        """Đánh thức robot sau câu Ready/Sẵn sàng."""
+        if self.state['awake']:
+            logger.info("[Main] Robot already awake.")
+            return
+        logger.info("[Main] WAKE command received. Robot is now active.")
+        self.state['awake'] = True
+        self.state['mode'] = 'IDLE'
+        if self.face_tracker:
+            self.face_tracker.reset()
+        if self.wifi:
+            self.wifi.send_command(WiFiClient.CMD_GREET)
+
+    def _sleep_robot(self):
+        """Đưa robot về trạng thái nghỉ, chỉ còn nghe lệnh Ready/Sẵn sàng."""
+        logger.info("[Main] SLEEP command received. Robot is resting.")
+        if self.state['alert']:
+            self.state['alert'] = False
+            if self.wifi:
+                self.wifi.send_command(WiFiClient.CMD_ALERT_OFF)
+                time.sleep(0.1)
+        if self.state['pomodoro']:
+            self.state['pomodoro'] = False
+            if self.wifi:
+                self.wifi.send_command(WiFiClient.CMD_FOCUS_END)
+                time.sleep(0.1)
+        self.state['awake'] = False
+        self.state['mode'] = 'SLEEP'
+        self._distraction_was_active = False
+        self._no_face_focus_frames = 0
+        self._seat_warning_active = False
+        self._manual_motion_until = 0.0
+        if self.anti_distraction:
+            self.anti_distraction.reset()
+        if self.face_tracker:
+            self.face_tracker.reset()
+        if self.wifi:
+            self.wifi.send_command(WiFiClient.CMD_SLEEP)
+
+    def _handle_manual_motion(self, speech_cmd: str):
+        """Gửi lệnh di chuyển giọng nói và tạm ngưng face tracking trong chốc lát."""
+        cmd_map = {
+            "MOVE_FORWARD": WiFiClient.CMD_MOVE_FORWARD,
+            "MOVE_BACKWARD": WiFiClient.CMD_MOVE_BACKWARD,
+            "MOVE_LEFT": WiFiClient.CMD_TURN_LEFT,
+            "MOVE_RIGHT": WiFiClient.CMD_TURN_RIGHT,
+        }
+        logger.info(f"[Main] Manual motion command: {speech_cmd}")
+        self._manual_motion_until = time.monotonic() + self.MANUAL_MOTION_SUPPRESS_S
+        if self.face_tracker:
+            self.face_tracker.reset()
+        if self.wifi:
+            self.wifi.send_command(cmd_map[speech_cmd])
 
     # =========================================================================
     # Pomodoro management
@@ -491,7 +568,10 @@ class BuddyRobotController:
         if delay_ms > 0:
             time.sleep(delay_ms / 1000.0)
 
-        if self.state['pomodoro'] and self.state['alert']:
+        if not self.state['awake']:
+            logger.info("[Resync] SLEEP -> CMD_SLEEP")
+            self.wifi.send_command(WiFiClient.CMD_SLEEP)
+        elif self.state['pomodoro'] and self.state['alert']:
             logger.info("[Resync] Pomodoro+Alert -> FOCUS_START then ALERT_ON")
             self.wifi.send_command(WiFiClient.CMD_FOCUS_START)
             time.sleep(0.15)  # Đợi ESP32 set pomodoroActive=true trước

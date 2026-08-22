@@ -8,7 +8,7 @@
 // --- Wi-Fi Credentials ---
 // Thay đổi SSID và PASSWORD theo mạng Wi-Fi nội bộ của bạn
 #define WIFI_SSID     "FanMU20Nam"
-#define WIFI_PASSWORD "yourpass"
+#define WIFI_PASSWORD "2215139514"
 
 // --- Network: TCP Socket Server ---
 // ESP32 sẽ chạy như một TCP Server, Laptop sẽ kết nối vào
@@ -77,6 +77,7 @@
 #define CMD_TURN_RIGHT  'R'   // Xoay phải (Face Tracking)
 #define CMD_MOVE_STOP   'S'   // Dừng động cơ
 #define CMD_MOVE_FORWARD 'F'  // Tiến thẳng (nếu cần)
+#define CMD_MOVE_BACKWARD 'B' // Lùi thẳng một đoạn ngắn
 
 // Status / Mode commands
 #define CMD_ALERT_ON    'A'   // Bật cảnh báo (phát hiện điện thoại)
@@ -86,6 +87,7 @@
 #define CMD_SEAT_WARNING 'W'  // Nhắc người dùng quay lại ghế
 #define CMD_HAPPY       'H'   // Hiện mặt vui
 #define CMD_GREET       'G'   // Chào mừng (âm thanh + mặt cười)
+#define CMD_SLEEP       'Z'   // Về mặt ngủ/nghỉ
 
 // --- SPIFFS Audio File Paths ---
 #define AUDIO_GREET       "/xin_chao.wav"

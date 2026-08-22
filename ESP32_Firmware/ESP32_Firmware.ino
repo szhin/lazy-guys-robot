@@ -118,16 +118,12 @@ void setup() {
   // 6. Khởi động TCP Server
   network_server_start();
 
-  // 7. Hiển thị IP lên màn hình
+  // 7. Hiển thị IP lên màn hình và ở trạng thái ngủ đến khi laptop gửi Ready
   String ip = WiFi.localIP().toString();
-  display_set_face(FACE_IDLE);
-  display_show_status(("IP:" + ip).c_str(), "Port:8266 Ready");
+  display_set_face(FACE_SLEEPING);
+  display_show_status(("IP:" + ip).c_str(), "Sleeping");
 
-  // 8. Phát âm thanh chào
-  Serial.println("[Init] Playing greeting sound...");
-  audio_play(AUDIO_GREET);
-
-  Serial.println("[Init] Buddy Robot READY!");
+  Serial.println("[Init] Buddy Robot sleeping. Waiting for laptop Ready command.");
   lastHeartbeat = millis();
 }
 
@@ -225,6 +221,12 @@ void handle_command(char cmd) {
 
     case CMD_MOVE_FORWARD:
       motor_move_forward(MOTOR_SPEED_DEFAULT);
+      motorRunning = true;
+      motorStartTime = millis();
+      break;
+
+    case CMD_MOVE_BACKWARD:
+      motor_move_backward(MOTOR_SPEED_DEFAULT);
       motorRunning = true;
       motorStartTime = millis();
       break;
@@ -329,6 +331,18 @@ void handle_command(char cmd) {
     case CMD_HAPPY:
       display_set_face(FACE_HAPPY);
       network_send_response("HAPPY_SET");
+      break;
+
+    case CMD_SLEEP:
+      motor_stop_all();
+      motorRunning = false;
+      alertActive = false;
+      pomodoroActive = false;
+      ledState = false;
+      digitalWrite(LED_WARNING_PIN, LOW);
+      currentMode = MODE_IDLE;
+      display_set_face(FACE_SLEEPING);
+      network_send_response("SLEEP_SET");
       break;
 
     // ------------------------------------------------

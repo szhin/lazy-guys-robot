@@ -1,1 +1,4 @@
 Laptop_AI/venv/
+__pycache__/
+*.pyc
+*.log

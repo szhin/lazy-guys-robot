@@ -4,7 +4,7 @@
 #
 # Mô tả:
 #   Laptop đóng vai trò TCP Client, kết nối tới ESP32 Server.
-#   Gửi lệnh ký tự đơn: 'L', 'R', 'S', 'A', 'N', 'P', 'E', 'G', 'H'
+#   Gửi lệnh ký tự đơn: 'L', 'R', 'S', 'F', 'B', 'A', 'N', 'P', 'E', 'G', 'H', 'Z'
 #   Nhận phản hồi text từ ESP32.
 # =============================================================================
 
@@ -27,6 +27,7 @@ class WiFiClient:
     CMD_TURN_RIGHT   = b'R'
     CMD_MOVE_STOP    = b'S'
     CMD_MOVE_FORWARD = b'F'
+    CMD_MOVE_BACKWARD = b'B'
     CMD_ALERT_ON     = b'A'
     CMD_ALERT_OFF    = b'N'
     CMD_FOCUS_START  = b'P'
@@ -34,6 +35,7 @@ class WiFiClient:
     CMD_SEAT_WARNING = b'W'
     CMD_GREET        = b'G'
     CMD_HAPPY        = b'H'
+    CMD_SLEEP        = b'Z'
 
     def __init__(self, esp32_ip: str, port: int = 8266, timeout: float = 2.0):
         """
